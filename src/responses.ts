@@ -41,9 +41,10 @@ export async function proxyResponses(ctx: RequestContext): Promise<Response> {
       kind = grok.kind;
       Object.assign(headers, grok.headers);
     } else {
-      // Codex: shaped like VS Code's built-in Responses proxy.
+      // Codex and pi: shaped like VS Code's built-in Responses proxy. pi keeps
+      // the default GitHubCopilotChat User-Agent.
       const userAgent = req.headers.get('user-agent');
-      if (userAgent) headers['User-Agent'] = upstreamUserAgent(userAgent);
+      if (userAgent && product === 'cx') headers['User-Agent'] = upstreamUserAgent(userAgent);
       headers['OpenAI-Intent'] = CODEX_INTENT;
       headers['X-Interaction-Type'] = CODEX_INTENT;
       headers['X-Initiator'] = isUserInitiated(body.input) ? 'user' : 'agent';

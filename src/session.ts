@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export type ProductPrefix = 'cx' | 'gb';
+export type ProductPrefix = 'cx' | 'gb' | 'pi';
 
 export type SessionIdentity = {
   header: string;
@@ -14,12 +14,16 @@ export type SessionIdentity = {
 const KNOWN_SESSION_HEADERS: ReadonlyArray<readonly [string, ProductPrefix]> = [
   ['x-grok-conv-group-id', 'gb'],
   ['x-grok-session-id', 'gb'],
+  // pi's default session affinity format also sends the same id as
+  // x-client-request-id, which other clients may use per request.
+  ['session_id', 'pi'],
   ['session-id', 'cx'],
 ];
 
 function prefixFromUserAgent(req: Request): ProductPrefix {
   const userAgent = req.headers.get('user-agent')?.toLowerCase() ?? '';
   if (userAgent.includes('grok-shell') || userAgent.includes('xai-grok-build')) return 'gb';
+  if (userAgent === 'pi' || userAgent.startsWith('pi/')) return 'pi';
   return 'cx';
 }
 

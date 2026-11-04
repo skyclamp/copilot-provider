@@ -15,9 +15,39 @@ Request body 不做校验，只读取 `input` 计算 `X-Initiator`，以及把
 | 代理端点 | 上游路径 |
 |----------|----------|
 | `POST /responses` | `{api}/responses` |
+| `POST /v1/images/generations` | `{api}/v1/images/generations` |
+| `POST /v1/images/edits` | `{api}/v1/images/edits` |
+| `POST /v1/systemone` | `{api}/v1/systemone` |
+| `POST /embeddings` | `{api}/embeddings` |
 | `GET /`、`HEAD /` | `200`（健康检查；grok-build 会话启动时用 `GET /` 预热连接） |
 
-`/responses` 的上游路径无 `/v1` 前缀。
+本地路径与 CAPI 路径保持一致：`/responses` 和 `/embeddings` 无 `/v1` 前缀
+（`/v1/embeddings` 上游返回 404）；images 和 systemone 上游只有 `/v1` 路径
+（`/images/edits`、`/systemone` 返回 404）。
+
+### Images、SystemOne 与 Embeddings（2026-11 实测）
+
+`src/passthrough.ts` 把 request body 原样流式转发到同名上游路径，不解析、不改写。
+入站 `Content-Type`（images/edits 为 `multipart/form-data`，含 boundary）和 `Accept`
+覆盖默认值，其余 headers 用公共 header 集，不加 `OpenAI-Intent` / `X-Initiator`。
+上游 `/models` 中对应模型：
+
+- `gpt-image-2.5-flare`（`type: image`）：OpenAI Images 格式，返回 `b64_json`；
+  `stream: true` 上游返回 400 `streaming image generation is not supported`。
+- `microsoft-decision-1`（`type: decisions`）：TypeSafe System One 格式
+  （`state` + `questions`，问题类型 `noul` / `choice` / `score`），返回 `answers` + `usage`；
+  body 不合法时上游返回 `400 Bad Request`（text/plain）。
+- `text-embedding-3-small`（`type: embeddings`，`text-embedding-3-small-inference` 同样可用）：
+  OpenAI Embeddings 格式，但与标准接口有以下差异，代理不做修正：
+
+  | 项 | OpenAI | CAPI |
+  |---|---|---|
+  | `input` 为字符串 | 支持 | `400 Bad Request`（text/plain），必须用字符串数组 |
+  | `input` 为 token 数组 | 支持 | `400 Bad Request` |
+  | `encoding_format: "base64"` | 返回 base64 字符串 | 忽略，始终返回 float 数组 |
+  | 响应顶层字段 | `object`、`data`、`model`、`usage` | 只有 `data`、`usage` |
+  | `dimensions` | 支持 | 支持 |
+  | 错误 body | JSON `{"error": …}` | 纯文本 `Bad Request` |
 
 其他所有请求 → 404。
 
@@ -63,7 +93,8 @@ User-Agent: GitHubCopilotChat/<COPILOT_CHAT_VERSION>
 ```
 
 `/responses` 按客户端区分（`session.ts` 的 `requestProduct()`：session header 或 UA
-含 `grok-shell` / `xai-grok-build` 判定为 grok-build，其余按 Codex 处理）。
+含 `grok-shell` / `xai-grok-build` 判定为 grok-build；`session_id` header 或 UA 为 `pi` /
+以 `pi/` 开头判定为 pi；其余按 Codex 处理）。
 
 Codex 对齐 VS Code 内置 Responses 代理（见
 [vscode-responses-proxy.md](vscode-responses-proxy.md)）：
@@ -73,6 +104,13 @@ OpenAI-Intent: responses-proxy
 X-Interaction-Type: responses-proxy
 User-Agent: vscode_codex/<入站 UA 第一个 / 之后的部分>   (入站有 UA 时)
 ```
+
+pi（[earendil-works/pi](https://github.com/earendil-works/pi) 的 `openai-responses` 自定义
+provider）与 Codex 相同（`responses-proxy` intent，`X-Initiator` 按 `input` 判定），但不改写
+入站 UA，`User-Agent` 保持 `GitHubCopilotChat/<COPILOT_CHAT_VERSION>`。pi 默认的 session
+affinity 格式（`openai`）发送 `session_id: <sessionId>` 和同值的 `x-client-request-id`；代理只
+识别 `session_id`，因为其他客户端可能按请求发送 `x-client-request-id`。pi 的压缩/摘要请求没有
+session 时每次用新的 uuidv7，因此会映射为独立的短期上游 session。
 
 grok-build 对齐 VS Code 原生 Chat 的请求（CAPI 上 grok 模型只支持 `/responses`），
 `User-Agent` 用 `GitHubCopilotChat/<COPILOT_CHAT_VERSION>`，不改写入站 UA。grok-build 没有
@@ -106,7 +144,7 @@ Codex 的 `X-Initiator`：`input` 末项为字符串或 role=user 的 message �
 `<产品前缀>:<客户端 session id>` → 上游 session id 的 map：
 
 - 识别的 header：Codex `session-id`（前缀 `cx`）；grok-build `x-grok-conv-group-id`，缺失时
-  `x-grok-session-id`（前缀 `gb`）。
+  `x-grok-session-id`（前缀 `gb`）；pi `session_id`（前缀 `pi`）。
 - 上游 id 按 VS Code `vscode.env.sessionId` 的格式生成：`<uuid><Date.now()>`。
 - 同一客户端会话始终映射到同一个上游 id；首次映射时打印一行 `[proxy] session` 日志。
 - 请求不带可识别的 session header 时，使用进程启动时生成的默认上游 id。

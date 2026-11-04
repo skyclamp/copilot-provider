@@ -4,6 +4,7 @@ import express from 'express';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { describeError } from './proxy.ts';
 import { proxyResponses } from './responses.ts';
+import { proxyPassthrough } from './passthrough.ts';
 import { resolveKeyId } from './keys.ts';
 import type { RequestContext } from './types.ts';
 
@@ -25,14 +26,14 @@ function getApiKeyId(req: Request): string | null {
   return auth.startsWith('Bearer ') ? resolveKeyId(auth.slice(7)) : null;
 }
 
-async function handleResponses(req: Request): Promise<Response> {
-  const apiKeyId = getApiKeyId(req);
-  if (!apiKeyId) {
-    return rejectUnauthorized(req.method, new URL(req.url).pathname);
-  }
-
-  const ctx: RequestContext = { req, apiKeyId };
-  return proxyResponses(ctx);
+function authenticated(handler: (ctx: RequestContext) => Promise<Response>) {
+  return async (req: Request): Promise<Response> => {
+    const apiKeyId = getApiKeyId(req);
+    if (!apiKeyId) {
+      return rejectUnauthorized(req.method, new URL(req.url).pathname);
+    }
+    return handler({ req, apiKeyId });
+  };
 }
 
 // Endpoint handlers work on Web Request/Response; these adapt Express to them.
@@ -109,7 +110,8 @@ app.set('etag', false);
 app.get('/', (_req, res) => {
   res.status(200).end();
 });
-app.post('/responses', route(handleResponses));
+app.post('/responses', route(authenticated(proxyResponses)));
+app.post(['/v1/images/generations', '/v1/images/edits', '/v1/systemone', '/embeddings'], route(authenticated(proxyPassthrough)));
 app.use(route(async req => notFound(req.method, new URL(req.url).pathname)));
 
 export default app;
