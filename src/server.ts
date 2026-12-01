@@ -5,6 +5,7 @@ import type { Request as ExpressRequest, Response as ExpressResponse } from 'exp
 import { describeError } from './proxy.ts';
 import { proxyResponses } from './responses.ts';
 import { proxyPassthrough } from './passthrough.ts';
+import { proxyChatCompletions } from './chat-completions.ts';
 import { resolveKeyId } from './keys.ts';
 import type { RequestContext } from './types.ts';
 
@@ -111,6 +112,7 @@ app.get('/', (_req, res) => {
   res.status(200).end();
 });
 app.post('/responses', route(authenticated(proxyResponses)));
+app.post('/chat/completions', route(authenticated(proxyChatCompletions)));
 app.post(['/v1/images/generations', '/v1/images/edits', '/v1/systemone', '/embeddings'], route(authenticated(proxyPassthrough)));
 app.use(route(async req => notFound(req.method, new URL(req.url).pathname)));
 

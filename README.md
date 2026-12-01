@@ -7,6 +7,7 @@ models) and pi (`openai-responses` custom provider), and exposes only these endp
 
 - `GET /` and `HEAD /` (health check; grok-build prewarms with `GET /`)
 - `POST /responses`
+- `POST /chat/completions` (OpenAI Chat Completions API, streaming or not)
 - `POST /v1/images/generations`, `POST /v1/images/edits` (OpenAI Images API, e.g.
   `gpt-image-2.5-flare`; edits take multipart form data)
 - `POST /v1/systemone` (TypeSafe System One decisions API, e.g.

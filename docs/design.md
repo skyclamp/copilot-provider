@@ -15,15 +15,30 @@ Request body 不做校验，只读取 `input` 计算 `X-Initiator`，以及把
 | 代理端点 | 上游路径 |
 |----------|----------|
 | `POST /responses` | `{api}/responses` |
+| `POST /chat/completions` | `{api}/chat/completions` |
 | `POST /v1/images/generations` | `{api}/v1/images/generations` |
 | `POST /v1/images/edits` | `{api}/v1/images/edits` |
 | `POST /v1/systemone` | `{api}/v1/systemone` |
 | `POST /embeddings` | `{api}/embeddings` |
 | `GET /`、`HEAD /` | `200`（健康检查；grok-build 会话启动时用 `GET /` 预热连接） |
 
-本地路径与 CAPI 路径保持一致：`/responses` 和 `/embeddings` 无 `/v1` 前缀
+本地路径与 CAPI 路径保持一致：`/responses`、`/chat/completions` 和 `/embeddings` 无 `/v1` 前缀
 （`/v1/embeddings` 上游返回 404）；images 和 systemone 上游只有 `/v1` 路径
 （`/images/edits`、`/systemone` 返回 404）。
+
+### Chat Completions（2026-12 实测）
+
+`src/chat-completions.ts` 把 request body 原样转发到 `{api}/chat/completions`，只读取
+`messages` 判定 `X-Initiator`（末项 `role` 为 `user` 时为 `user`，否则如 `tool` 结果为 `agent`；
+body 不是合法 JSON 时按 `user`，交给上游报错）。headers 对齐 VS Code agent 模式：
+
+```
+OpenAI-Intent: conversation-agent
+X-Interaction-Type: conversation-agent
+X-Initiator: user | agent
+```
+
+`stream: true` 时 SSE 原样直通；响应额外带 `copilot_usage` 字段。
 
 ### Images、SystemOne 与 Embeddings（2026-11 实测）
 

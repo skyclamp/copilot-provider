@@ -47,12 +47,13 @@ only exposes:
 
 - `GET /`, `HEAD /` — health check (grok-build prewarms its connection with `GET /`)
 - `POST /responses` → upstream `{api}/responses` ([src/responses.ts](src/responses.ts))
-- `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/systemone`,
-  `POST /embeddings` → the same path upstream, body forwarded byte-for-byte ([src/passthrough.ts](src/passthrough.ts))
+- `POST /chat/completions` → upstream `{api}/chat/completions`, body forwarded unchanged ([src/chat-completions.ts](src/chat-completions.ts))
+- `POST /v1/images/generations`, `POST /v1/images/edits`,
+  `POST /v1/systemone`, `POST /embeddings` → the same path upstream, body forwarded byte-for-byte ([src/passthrough.ts](src/passthrough.ts))
 
 Anything else returns `404 null`. See [docs/design.md](docs/design.md) for
-the upstream-path contract — local paths always match CAPI's: `/responses`
-and `/embeddings` have no `/v1` prefix, the images and systemone routes do.
+the upstream-path contract — local paths always match CAPI's: `/responses`,
+`/chat/completions` and `/embeddings` have no `/v1` prefix, the images and systemone routes do.
 
 ### Module layout (`src/`)
 
@@ -63,6 +64,7 @@ and `/embeddings` have no `/v1` prefix, the images and systemone routes do.
 | `copilot-token.ts` | GitHub token → Copilot token exchange + caching |
 | `constants.ts` | URLs and API versions |
 | `responses.ts` | `/responses` proxy |
+| `chat-completions.ts` | `/chat/completions` proxy (`conversation-agent` intent, `X-Initiator` from `messages`) |
 | `passthrough.ts` | Raw-body proxy for `/v1/images/*`, `/v1/systemone`, `/embeddings` |
 | `responses-stream.ts` | Responses SSE output item ID normalization |
 | `session.ts` | Client identification (`cx` Codex / `gb` grok-build / `pi` pi), upstream session-id mapping |
@@ -78,7 +80,8 @@ disconnect aborts `req.signal`, which cancels the upstream `fetch`.
 ### Proxy contract (do not break)
 
 - **Request pass-through.** Do not validate request bodies. The only body
-  reads/edits are `X-Initiator` detection from `input` and the
+  reads/edits are `X-Initiator` detection from `input` (`/responses`) or
+  `messages` (`/chat/completions`) and the
   `gpt-5.6-sol` fast-tier model rewrite in `responses.ts`. CAPI returns usage
   by default, so do not inject a usage request field.
 - **Errors are pass-through too.** Forward upstream status + body verbatim;
